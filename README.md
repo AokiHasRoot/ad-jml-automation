@@ -161,19 +161,15 @@ Run it on a domain controller, or anywhere with RSAT and the ActiveDirectory mod
 Leave `$DryRun = $true` for the first run and read the `What if:` output. When it looks right, set it to `$false` and run it again.
 
 Take a VM snapshot first. I learned that one the hard way.
-## What I learned 
+## What I learned
 
-I learned the importance of Idempotence if I hadn't checked whether the account already existed, it would just make a new Alex Rivera every single time I ran it, and I would have ended up with a bunch of accounts and sets of permissions for one person, and no way to tell which one is real.   
+I learned the importance of idempotence. If I hadn't checked whether the account already existed, it would just make a new Alex Rivera every single time I ran it, and I would have ended up with a bunch of accounts and sets of permissions for one person, and no way to tell which one is real.
 
-If the mover branch ran on every pass instead of only on a mismatch, it would keep putting people back into groups that had been taken away on purpose. That's the failure that makes directories unmanageable
-
-I wrote this script to disable accounts instead of deleting them because deleting an account breaks the audit trail for accounts
-
-I was amazed at the power of scripting and automation. It's incredible that you can automate so many monotonous tasks.
+If the mover branch ran on every pass instead of only on a mismatch, it would keep putting people back into groups that had been taken away on purpose. That's the failure that makes directories unmanageable.
 
 I wrote the leaver stage to disable accounts instead of deleting them because deleting one breaks your ability to audit it. The logs and file permissions still point at that account, and the SID is gone for good, so you can't just recreate it and get the access back.
 
-This project was very difficult for me I'm just now learning how to write scripts and it was a headache
+I was amazed at the power of scripting and automation. It's incredible that you can automate so many monotonous tasks.
 
 This is one of the first real scripts I've written and it was a grind, but I learned a lot.
 
