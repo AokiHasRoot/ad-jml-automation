@@ -1,8 +1,6 @@
 # Walkthrough
  
-Every stage of the Joiner / Mover / Leaver script, in the order it was built and tested. See the [README](README.md) for the design decisions behind it.
- 
----
+Every stage of the script, in the order I built and tested it. The [README](README.md) covers why it works the way it does.
  
 ## Setup
  
@@ -18,7 +16,7 @@ First run of the script file.
  
 ![First script run](screenshots/01-setup/03-script-runs.png)
  
-Querying Active Directory for a known user.
+Querying AD for a user I knew existed, to confirm the lookup worked before relying on it.
  
 ![AD lookup](screenshots/01-setup/04-ad-lookup.png)
  
@@ -26,15 +24,13 @@ Deciding whether an account already exists, keyed on EmployeeID.
  
 ![Existence check](screenshots/01-setup/05-existence-check.png)
  
----
- 
 ## Joiner
  
 `-WhatIf` previewing an action without performing it.
  
 ![WhatIf demonstration](screenshots/02-joiner/06-whatif-demo.png)
  
-Usernames derived from the feed: first initial plus last name, lowercase.
+Usernames built from the feed: first initial plus last name, lowercase.
  
 ![Username build](screenshots/02-joiner/07-username-build.png)
  
@@ -44,37 +40,35 @@ The target account resolved, then the OU path built from the Department column.
  
 ![Would create with OU](screenshots/02-joiner/09-would-create-with-ou.png)
  
-A full dry run of the account creation, and proof that nothing was created.
+Full dry run of the account creation, and a lookup afterward confirming nothing was created.
  
 ![Create dry run](screenshots/02-joiner/10-create-whatif.png)
  
 ![Nothing created](screenshots/02-joiner/11-whatif-nothing-created.png)
  
-A single `$DryRun` switch controlling every destructive command in the run.
+One `$DryRun` switch driving every destructive command in the run.
  
 ![Dry run switch](screenshots/02-joiner/12-dryrun-switch.png)
  
-The real run: three accounts created.
+The real run. Three accounts created.
  
 ![Real run](screenshots/02-joiner/13-real-run.png)
  
-Verification: departments, titles, OUs and group memberships all correct.
+Checking the results: departments, titles, OUs and group memberships all correct.
  
 ![Verify accounts](screenshots/02-joiner/14-verify-accounts.png)
  
-Running it again creates no duplicates.
+Ran it again. No duplicates.
  
 ![Idempotent re-run](screenshots/02-joiner/15-idempotent-rerun.png)
  
----
- 
 ## Mover
  
-Alex Rivera's HR row is changed from IT to Sales.
+Changed Alex Rivera's HR row from IT to Sales.
  
 ![HR feed updated](screenshots/03-mover/16-csv-alex-moved.png)
  
-The script spots that AD and the HR feed disagree.
+The script notices AD and the feed disagree.
  
 ![Mover detected](screenshots/03-mover/17-mover-detected.png)
  
@@ -82,57 +76,53 @@ All four changes previewed: attribute update, group removal, group addition, OU 
  
 ![Mover dry run](screenshots/03-mover/18-mover-whatif.png)
  
-The move executed.
+The move for real.
  
 ![Mover real run](screenshots/03-mover/19-mover-real-run.png)
  
-Verification: new department, title and OU; added to `GG_Sales` and removed from `GG_IT`.
+Checked afterward: new department, title and OU, added to `GG_Sales`, gone from `GG_IT`.
  
 ![Verify move](screenshots/03-mover/20-verify-move.png)
  
-Running it again reports no change.
+Second run reports no change.
  
 ![Mover idempotent](screenshots/03-mover/21-mover-idempotent.png)
  
----
- 
 ## Leaver
  
-Morgan Ellis's status is changed to Terminated.
+Set Morgan Ellis's status to Terminated.
  
-The OU that leavers are parked in.
+Here's the OU leavers get parked in.
  
 ![Disabled Users OU](screenshots/04-leaver/22-disabled-users-ou.png)
  
-The HR feed updated.
+The feed updated.
  
 ![Leaver in the feed](screenshots/04-leaver/23-csv-leaver.png)
  
-The script spots the status change. The leaver check runs before the mover check.
+The script catches the status change. This check runs before the mover check.
  
 ![Leaver detected](screenshots/04-leaver/24-leaver-detected.png)
  
-Disable, group removal and OU move previewed.
+Disable, group removal and OU move, previewed.
  
 ![Leaver dry run](screenshots/04-leaver/25-leaver-whatif.png)
  
-The offboarding executed.
+The offboarding for real.
  
 ![Leaver real run](screenshots/04-leaver/26-leaver-real-run.png)
  
-Verification: account disabled, only `Domain Users` remaining, parked in `Disabled Users`.
+Checked after: account disabled, only `Domain Users` left, sitting in `Disabled Users`.
  
 ![Verify leaver](screenshots/04-leaver/27-verify-leaver.png)
  
-Running it again is safe.
+Ran it again to be sure. Safe.
  
 ![Leaver idempotent](screenshots/04-leaver/28-leaver-idempotent.png)
  
----
- 
 ## Logging
  
-The audit log, with run markers distinguishing dry runs from real runs.
+The audit log. The marker lines make it easy to tell where one run ends and the next begins, and which ones were rehearsals.
  
 ![Log output](screenshots/05-logging/29-log-output.png)
  
