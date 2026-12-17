@@ -2,7 +2,7 @@
 
 PowerShell automation for the Joiner / Mover / Leaver identity lifecycle in Active Directory, driven by an HR CSV feed.
 
-I built an AD home lab earlier this year to learn real help desk and identity and access management skills. I got tired of clicking through Active Directory Users and Computers every time something changed, so after digging deeper into how IAM and automation work, this is what I came up with.
+I built an AD home lab earlier this year to learn real help desk and identity and access management skills. I got tired of clicking through Active Directory Users and Computers every time something changed, so after digging deeper into how IAM and automation works, this is what I came up with.
 
 A CSV file stands in for an HR system's employee export. The PowerShell script reads that list and makes Active Directory match it: new hires (Joiners) get accounts, Movers get moved, Leavers get disabled.
 
