@@ -1,48 +1,41 @@
 # Troubleshooting log
  
-Every problem hit while building this project, with its cause and fix. The one worth reading in full, an accidental account creation during what should have been a dry run, is in the [README](README.md).
+Everything that broke while I was building this, and what fixed it. The worst one, where a dry run created real accounts, is written up in the [README](README.md).
  
----
+## Mistakes that actually changed the directory
  
-## Errors that changed the directory
+**`New-ADUser` created accounts during what I thought was a dry run.** I'd typed an apostrophe instead of a backtick for the line continuation, so the command ended early and `-WhatIf` became its own statement. Fix: keep the command on one line, or make absolutely sure the backtick is the last character. Either way, check with `Get-ADUser` afterward instead of assuming.
  
-| Problem | Cause | Fix |
-|---|---|---|
-| `New-ADUser` created accounts during a dry run | An apostrophe was typed instead of a backtick, so the line continuation broke and `-WhatIf` became its own statement | Keep commands on one line, or make sure the backtick is the last character. Verify with `Get-ADUser` after every dry run. |
-| A user was removed from a group unintentionally | `Remove-ADGroupMember` run without `-WhatIf` | Check the end of the line for `-WhatIf` before pressing Enter |
-| Accounts created in the wrong place | OU path typo (`Employee` instead of `Employees`) | Verify the path with `Get-ADOrganizationalUnit` before using it |
+**I removed a user from a group by accident.** Ran `Remove-ADGroupMember` and forgot `-WhatIf` on the end. Now I look at the end of the line before hitting Enter.
  
----
+**Accounts went into the wrong place.** My OU path said `Employee` instead of `Employees`. `Get-ADOrganizationalUnit` will tell you whether a path exists before you use it.
  
 ## Syntax and parameter errors
  
-| Problem | Cause | Fix |
+| Error | What caused it | Fix |
 |---|---|---|
-| `The term 'RemoveADGroupMember' is not recognized` | Missing hyphen in the command name | PowerShell commands are always Verb-Noun; the error quotes the typo back at you |
-| `Cannot convert System.String to SwitchParameter` | `-Confirm:false` written without the `$` | Booleans are `$true` and `$false` |
-| `Cannot convert System.Object[] to System.String` | An unquoted OU path, whose commas made it a list | Quote the whole distinguished name |
-| `Parameter cannot be processed because of ambiguity` | `-Member` matches both `-Members` and `-MemberTimeToLive` | Always spell parameters out in full in scripts |
-| Script hung waiting for input | `Remove-ADGroupMember` prompts for confirmation by default | Add `-Confirm:$false` |
-| `ParseException` with no output | Unclosed quote or brace | Fix the first red squiggle; later ones are usually knock-on effects |
+| `The term 'RemoveADGroupMember' is not recognized` | Missing hyphen in the command name | Commands are always Verb-Noun. The error quotes your typo back at you, which is handy. |
+| `Cannot convert System.String to SwitchParameter` | I wrote `-Confirm:false` without the `$` | Booleans are `$true` and `$false` |
+| `Cannot convert System.Object[] to System.String` | Unquoted OU path, so the commas turned it into a list | Quote the whole distinguished name |
+| `Parameter cannot be processed because of ambiguity` | `-Member` matches both `-Members` and `-MemberTimeToLive` | Spell parameters out in full |
+| Script just sat there doing nothing | `Remove-ADGroupMember` asks for confirmation by default and was waiting on input | `-Confirm:$false` |
+| `ParseException` and no output at all | Unclosed quote or brace somewhere | Fix the first red squiggle. The rest are usually knock-on effects of that one. |
  
----
+## Environment and file problems
  
-## Environment and file errors
+**The log file "didn't exist".** `Get-Content` couldn't find it, but the log was writing fine. I'd used `'yyyy-mm-dd'` in the filename, and lowercase `mm` means minutes, not month. So at 10:26 in the morning my file was called `jml-2026-26-17.log`. `MM` is month, `mm` is minutes, `HH` is 24-hour time.
  
-| Problem | Cause | Fix |
-|---|---|---|
-| Log file "did not exist" | `'yyyy-mm-dd'` used lowercase `mm`, which means minutes, not month, so the file was created under the wrong name | `MM` is month, `mm` is minutes, `HH` is 24-hour time |
-| Script saved as `invoke-jml.psi` | Wrong extension in the Save As dialog | Choose "All files" and type the extension explicitly |
-| `$feed` empty in a new window | Variables do not persist between PowerShell sessions | Re-run the import in the new window |
-| Working edits lost | Changes made in ISE were never saved before the file reloaded | Save after every working step; watch for the `*` on the tab |
+**Saved the script as `invoke-jml.psi`.** Notepad's Save As dialog. Switch "Save as type" to All Files and type the extension yourself.
  
----
+**`$feed` kept coming back empty.** I'd opened a new PowerShell window. Variables don't survive between sessions.
  
-## Habits that came out of this
+**Lost a chunk of work.** I made a pile of edits in ISE and never saved them, then the file reloaded. Watch the `*` on the tab and hit Ctrl+S after every step that works.
  
-- Run `-WhatIf` first on anything destructive, then re-run the identical command without it by recalling it with the Up arrow, so the real run targets exactly what the preview showed.
-- Verify the directory state after a dry run rather than trusting the flag was applied.
-- Take a VM snapshot before the first live run of any new stage.
-- Keep commands on one line. Line continuations are a silent failure mode.
-- Test both branches of every `if`/`else`. A typo in an untested branch stays hidden until the day it runs.
+## What I do differently now
+ 
+- `-WhatIf` first on anything destructive, then Up arrow to recall the same command and delete the `-WhatIf`. That way the real run is identical to the one I previewed.
+- Check the directory after a dry run instead of trusting the flag went through.
+- Snapshot the VM before the first live run of anything new.
+- Keep commands on one line. Line continuations fail quietly.
+- Test both halves of every `if`/`else`. A typo in a branch you haven't run yet will sit there until the day it runs.
  
