@@ -1,0 +1,230 @@
+# Active Directory JML Automation
+ 
+PowerShell automation for the **Joiner / Mover / Leaver** identity lifecycle in Active Directory, driven by an HR CSV feed.
+ 
+An HR system exports a list of employees. This script reads that list and makes Active Directory match it: new hires get accounts, transfers get moved, and departures get disabled. Every run is idempotent, every change can be rehearsed with a dry run first, and every action is written to a timestamped audit log.
+ 
+Built and tested in a self-hosted Windows Server 2022 domain. All names and data are fictional.
+ 
+---
+ 
+## What it does
+ 
+| Stage | Trigger in the HR feed | Actions in Active Directory |
+|---|---|---|
+| **Joiner** | EmployeeID not found in AD | Create the account in the department OU, set title and department, generate a random temporary password, force a password change at logon, add to the department security group |
+| **Mover** | AD department differs from HR department | Update department and title, remove from the old `GG_` group, add to the new one, move the account to the new OU |
+| **Leaver** | `Status` is anything other than `Active` | Disable the account, remove every group membership, move the account to the `Disabled Users` OU |
+ 
+A leaver is checked **before** a mover, so an employee who is terminated and reassigned in the same feed is not transferred on the way out.
+ 
+### Decision flow
+ 
+```mermaid
+flowchart TD
+    A[Read HR feed CSV] --> B[For each employee row]
+    B --> C{EmployeeID found in AD?}
+ 
+    C -->|No| D[JOINER]
+    D --> D1[Create account in department OU]
+    D1 --> D2[Set title and department<br/>Generate random temp password<br/>Force change at logon]
+    D2 --> D3[Add to GG_ department group]
+ 
+    C -->|Yes| E{Status is not Active?}
+ 
+    E -->|Yes| F[LEAVER]
+    F --> F1[Disable account]
+    F1 --> F2[Remove every group membership]
+    F2 --> F3[Move to Disabled Users OU]
+ 
+    E -->|No| G{AD department differs<br/>from HR department?}
+ 
+    G -->|Yes| H[MOVER]
+    H --> H1[Update department and title]
+    H1 --> H2[Remove from old GG_ group]
+    H2 --> H3[Add to new GG_ group]
+    H3 --> H4[Move to new OU]
+ 
+    G -->|No| I[No change]
+ 
+    D3 --> Z[Write to audit log]
+    F3 --> Z
+    H4 --> Z
+    I --> Z
+```
+ 
+---
+ 
+## Lab environment
+ 
+| Component | Detail |
+|---|---|
+| Domain controller | Windows Server 2022, `WIN-EELKN0OBE6G` |
+| Domain | `Elidsi.local` |
+| OU structure | `EliTech Employees` → `IT`, `HR`, `Sales`, `Disabled Users` |
+| Security groups | `GG_IT`, `GG_HR`, `GG_Sales` (global groups) |
+| Group Policy | Drive mapping and Control Panel restriction linked to the Sales OU |
+| Tooling | Windows PowerShell ISE, ActiveDirectory module |
+ 
+---
+ 
+## The HR feed
+ 
+`data/hr-feed.csv` stands in for an export from an HRIS. It is the single source of truth; Active Directory follows it.
+ 
+```
+EmployeeID,FirstName,LastName,Department,JobTitle,Status
+1001,Alex,Rivera,Sales,Sales Associate,Active
+1002,Jamie,Cho,HR,HR Coordinator,Active
+1003,Morgan,Ellis,Sales,Sales Associate,Terminated
+```
+ 
+---
+ 
+## Design decisions
+ 
+**Keyed on EmployeeID, not name.** People change surnames, and two employees can share a name. The EmployeeID is unique and permanent, so it is the only safe key for deciding whether an account already exists. This is what makes the script idempotent: running it ten times produces the same result as running it once.
+ 
+**One dry-run switch for the whole script.** A single `$DryRun` variable at the top is passed to every destructive command as `-WhatIf:$DryRun`. Setting it to `$true` rehearses the entire run without touching the directory. The committed copy ships with `$DryRun = $true` so nobody runs it by accident.
+ 
+**OU paths built from the data.** The OU name matches the CSV `Department` value, so the path is composed at runtime rather than hard-coded per department. Accounts therefore land in the correct OU and inherit that OU's Group Policy automatically.
+ 
+**Usernames are derived, not supplied.** First initial plus last name, lowercase: Alex Rivera becomes `arivera`. One rule, applied consistently.
+ 
+**Temporary passwords are never seen.** Each new account gets a random 16-character password drawn from a set with look-alike characters removed, converted straight to a `SecureString`. It is never printed to the console and never written to the log. `-ChangePasswordAtLogon` is forced, so the password only has to survive first use.
+ 
+**Disable, never delete.** A leaver's account is disabled and parked, not removed. Deleting destroys the audit trail and the account's SID, which breaks file ownership history and makes re-hires painful.
+ 
+**Group membership is enumerated, not assumed.** The leaver branch asks AD which groups the person actually belongs to with `Get-ADPrincipalGroupMembership`, then loops through them. `Domain Users` is skipped, because it is the primary group and AD refuses to remove it.
+ 
+**Everything is logged.** A small `Write-Log` function timestamps each message, prints it, and appends it to a daily log file. Because the formatting lives in one function, changing it changes it everywhere. Each run opens with a marker line recording whether it was a dry run.
+ 
+---
+ 
+## Repository structure
+ 
+```
+ad-jml-automation/
+├── scripts/
+│   └── Invoke-JML.ps1          # the full Joiner/Mover/Leaver script
+├── data/
+│   └── hr-feed.csv             # sample HR export
+├── logs/
+│   └── jml-2026-12-17.log      # sample audit log
+└── screenshots/
+    ├── 01-setup/
+    ├── 02-joiner/
+    ├── 03-mover/
+    ├── 04-leaver/
+    ├── 05-logging/
+    └── troubleshooting/
+```
+ 
+---
+ 
+## Walkthrough
+ 
+### Setup
+ 
+| Screenshot | Shows |
+|---|---|
+| `01-csv-loaded` | The HR feed imported into PowerShell |
+| `02-feed-loop` | Looping the feed one row at a time |
+| `03-script-runs` | First run of the script file |
+| `04-ad-lookup` | Querying AD for a known user |
+| `05-existence-check` | Deciding whether an account already exists |
+ 
+### Joiner
+ 
+| Screenshot | Shows |
+|---|---|
+| `06-whatif-demo` | `-WhatIf` previewing without changing anything |
+| `07-username-build` | Usernames derived from the feed |
+| `08-would-create` / `09-would-create-with-ou` | The target account and OU resolved |
+| `10-create-whatif` / `11-whatif-nothing-created` | Full dry run, and proof nothing was created |
+| `12-dryrun-switch` | The single switch controlling the run |
+| `13-real-run` | Accounts created for real |
+| `14-verify-accounts` | Departments, titles, OUs and group memberships confirmed |
+| `15-idempotent-rerun` | Re-running creates no duplicates |
+ 
+### Mover
+ 
+Alex Rivera's HR row is changed from IT to Sales.
+ 
+| Screenshot | Shows |
+|---|---|
+| `16-csv-alex-moved` | The HR feed updated |
+| `17-mover-detected` | The script spotting the mismatch |
+| `18-mover-whatif` | All four changes previewed |
+| `19-mover-real-run` | The move executed |
+| `20-verify-move` | New department, title, OU and group; removed from the old group |
+| `21-mover-idempotent` | Re-running reports no change |
+ 
+### Leaver
+ 
+Morgan Ellis's status is changed to Terminated.
+ 
+| Screenshot | Shows |
+|---|---|
+| `22-disabled-users-ou` | The OU leavers are parked in |
+| `23-csv-leaver` | The HR feed updated |
+| `24-leaver-detected` | The script spotting the status change |
+| `25-leaver-whatif` | Disable, group removal and move previewed |
+| `26-leaver-real-run` | The offboarding executed |
+| `27-verify-leaver` | Account disabled, only `Domain Users` left, parked in `Disabled Users` |
+| `28-leaver-idempotent` | Re-running is safe |
+ 
+### Logging
+ 
+| Screenshot | Shows |
+|---|---|
+| `29-log-output` | The audit log, with run markers distinguishing dry runs from real runs |
+ 
+---
+ 
+## Problems hit, and how they were fixed
+ 
+Every one of these happened while building the project.
+ 
+| Problem | Cause | Fix |
+|---|---|---|
+| `New-ADUser` created accounts during a dry run | An apostrophe was typed instead of a backtick, so the line continuation broke and `-WhatIf` became its own statement | Keep commands on one line, or make sure the backtick is the last character. Verify with `Get-ADUser` after every dry run. |
+| Script saved as `invoke-jml.psi` | Wrong extension in the Save As dialog | Choose "All files" and type the extension explicitly |
+| `$feed` empty in a new window | Variables do not persist between PowerShell sessions | Re-run the import in the new window |
+| `ParseException` with no output | Unclosed quote or brace | Fix the first red squiggle; later ones are usually knock-on effects |
+| Accounts created in the wrong place | OU path typo (`Employee` instead of `Employees`) | Verify the path with `Get-ADOrganizationalUnit` before using it |
+| "Parameter cannot be processed because of ambiguity" | `-Member` matches both `-Members` and `-MemberTimeToLive` | Always spell parameters out in full in scripts |
+| Alex removed from a group unintentionally | `Remove-ADGroupMember` run without `-WhatIf` | Check the end of the line for `-WhatIf` before pressing Enter |
+| `Cannot convert System.Object[] to System.String` | An unquoted OU path, whose commas made it a list | Quote the whole distinguished name |
+| `The term 'RemoveADGroupMember' is not recognized` | Missing hyphen in the command name | PowerShell commands are always Verb-Noun; the error quotes the typo back at you |
+| `Cannot convert System.String to SwitchParameter` | `-Confirm:false` written without the `$` | Booleans are `$true` and `$false` |
+| Script hung waiting for input | `Remove-ADGroupMember` prompts for confirmation by default | Add `-Confirm:$false` |
+| Log file "did not exist" | `'yyyy-mm-dd'` used lowercase `mm`, which means minutes, not month | `MM` is month, `mm` is minutes, `HH` is 24-hour time |
+| Working edits lost | Changes made in ISE were never saved before the file reloaded | Save after every working step; watch for the `*` on the tab |
+ 
+---
+ 
+## Running it
+ 
+1. Run on a domain controller, or on a machine with RSAT and the ActiveDirectory module.
+2. Place the script in `C:\JML\` with the feed at `C:\JML\data\hr-feed.csv` and a `C:\JML\logs\` folder.
+3. Leave `$DryRun = $true` and run it. Review the `What if:` output and the log.
+4. Set `$DryRun = $false` and run it again to apply the changes.
+ 
+Take a VM snapshot before the first real run.
+ 
+---
+ 
+## Future work
+ 
+- **Microsoft 365 / Entra licensing.** Extend each stage to assign, change and reclaim licences through Microsoft Graph PowerShell, with a department-to-licence map in `config/`. Requires a tenant and Entra Connect.
+- **Parameterise the paths.** Replace the hard-coded `C:\JML` paths with script parameters.
+- **Scheduled execution.** Run on a schedule against a live HR export rather than by hand.
+- **Splunk integration.** Forward the Security log and build a dashboard on the account lifecycle event IDs: 4720 (created), 4725 (disabled), 4728/4732 (group membership), 4724 (password reset).
+ 
+---
+ 
+## See also
+ 
+- [active-directory-home-lab](https://github.com/AokiHasRoot/active-directory-home-lab) — the domain, OUs, users and Group Policy this project automates against
+- [Brute-Force-Detection-Lab-Kali-Windows-10-and-Splunk](https://github.com/AokiHasRoot/Brute-Force-Detection-Lab-Kali-Windows-10-and-Splunk) — log collection, detection and dashboards
